@@ -65,7 +65,11 @@
 在手机浏览器打开上面的链接 →「添加到主屏幕」。独立图标、独立窗口、无地址栏，**断网也能打开**（应用壳与历史记录本地可看，批改当然要联网）。已带 service worker，离线降级有明确提示。
 
 **📦 安卓 App**
-直接下载 [最新版 APK](https://github.com/5777-wq/duograder/releases/latest/download/DuoGrader.apk)（安装需允许未知来源）。原生壳为 Capacitor，源码在本仓 `android/`；推送 `app/` 或 `android/` 变更后 CI（apk.yml）自动构建。无跨域限制，任意供应商可直连。
+直接下载 [最新版 APK](https://github.com/5777-wq/duograder/releases/latest/download/DuoGrader.apk)（安装需允许未知来源）。原生壳为 Capacitor，源码在本仓 `android/`；推送 `app/` 或 `android/` 变更后 CI（apk.yml）自动构建 release 包。无跨域限制，任意供应商可直连。
+
+从这一版起，APK 改用一套**固定的发布证书**签名：新版能直接覆盖安装，`IndexedDB` 里的批改历史原样保留。证书路径、别名与两个口令只从环境变量读（CI 走 GitHub Secrets），缺任何一项构建就直接失败并点名缺哪个，**不会**退回调试证书——那会让新包装不上旧包。密钥生成、Secrets 名称与保管要求见 [docs/android-shell.md](docs/android-shell.md)。
+
+> ⚠️ **从旧版本升级是一次性迁移**：早期 APK 用 CI 现场生成的调试证书，每版证书都不同，新包装不上。请先进「历史」抽屉点**导出备份**存成 JSON，再卸载旧 APK、安装新版，最后用**导入备份**补回记录。之后同证书签名，直接覆盖安装即可。
 
 **🖥️ 桌面壳（Electron）**
 ```bash
@@ -180,6 +184,7 @@ git clone https://github.com/5777-wq/duograder.git
 
 - **单条删除**：点「删除」会变成「确认删除」，4 秒内再点一次才真删——误删一篇批改好的作文赔不起。
 - **清空全部**：抽屉底部有「清空全部历史」，同样两步确认。
+- **导出 / 导入**：抽屉底部「导出备份」把全部记录（报告 + 原文 + 题面）存成一个 JSON 文件；换设备或清缓存前先导出一份，「导入备份」按记录去重补回，已有记录不会被覆盖。
 
 ---
 
@@ -342,11 +347,11 @@ Key 与全部批改数据只存在**你的浏览器/手机本地**（localStorag
 | 5 | 句级种子查全率 | 预植错误检出 | ✅ 内核 v1.0 92% → v1.3 **100%**，误报 0（[记录](docs/validation/kernel-eval-20261009/SUMMARY.md)） |
 | 6 | 跨档位覆盖 | 英一 20 分档 / 小作文 10 分档 | ✅ 分值表、档位区间、格式检测均正确（[报告](docs/validation/coverage-20261009/SUMMARY.md)） |
 
-### 工程回归（CI 每次 push 跑，205 项断言）
+### 工程回归（CI 每次 push 跑，214 项断言）
 
 | 套件 | 断言 | 守住什么 |
 |---|---|---|
-| `node app/test.mjs` | 109 | 字数口径、预检、JSON 容错解析、报告校验、同档合并、题型识别、反模板黑名单、汇聚尺刻度、Key 前缀识别、草稿恢复判定、成绩曲线统计与 SVG、QR 编码（RS 标准向量 / 格式信息常量 / 回归 fixture） |
+| `node app/test.mjs` | 118 | 字数口径、预检、JSON 容错解析、报告校验、同档合并、题型识别、反模板黑名单、汇聚尺刻度、Key 前缀识别、草稿恢复判定、成绩曲线统计与 SVG、历史备份导出/导入/去重、QR 编码（RS 标准向量 / 格式信息常量 / 回归 fixture） |
 | `node proxy/proxy-core.test.mjs` | 51 | CORS 放行与 expose、配额先扣后调与退额、模型白名单、max_tokens 封顶、OpenCode Go 会话头与 UA、上游 SSRF 防护（拒绝私网/环回/元数据与重定向）、邀请码爆破限速、IPv6 归并、限速表不无界增长 |
 | `node app/parity.mjs` | 18 | **JS 与 Python 必须同口径**：预检事实清单逐字段一致、校验失败项数一致、合并终裁分与退出语义一致 |
 | `node app/static-server.test.mjs` | 27 | 桌面壳本地端口不暴露 `.git/` 与 `data/`、路径穿越（含同前缀兄弟目录与 URL 编码）被拒、非法百分号编码不崩、Host 校验防 DNS rebinding、开发态/打包态白名单各放该放的 |
@@ -389,8 +394,8 @@ cd skill/kaoyan-essay && python scripts/precheck.py --track english-ii --task la
 
 | 流水线 | 触发 | 产出 |
 |---|---|---|
-| `ci.yml` | 每次 push / PR | 205 项断言 + 副本漂移检查 + README 自检 + 评分脚本冒烟 |
-| `apk.yml` | `app/` `android/` `skill/` 变更 | 安卓 APK（artifact） |
+| `ci.yml` | 每次 push / PR | 214 项断言 + 副本漂移检查 + README 自检 + 评分脚本冒烟 |
+| `apk.yml` | `app/` `android/` `skill/` 变更 | 安卓 release APK（固定证书签名，artifact `DuoGrader-apk`） |
 | `desktop.yml` | push 到 main / 打 `v*` 标签 | Windows 便携版 exe；标签推送时挂到 Release |
 
 ### 部署到 Pages

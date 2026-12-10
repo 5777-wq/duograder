@@ -291,6 +291,60 @@ export function buildScoreCurve(history) {
   };
 }
 
+// —— 历史备份：导出 / 导入 ——
+// 历史记录是本机 IndexedDB 里唯一不可再生的东西（报告、原文、题面）。
+// 换设备、换浏览器、清缓存之前，用户需要一个能带走的文件；导入按 id 去重，
+// 只补不覆盖——导入旧备份不会把新写的报告冲掉。
+export const BACKUP_SCHEMA = 'duograder-history/v1';
+
+// 只备份用户资产字段；运行期字段不进契约，避免实现细节固化进文件格式。
+const BACKUP_FIELDS = ['id', 'ts', 'track', 'task', 'essay', 'prompt', 'facts', 'final'];
+
+export function buildBackup(entries, opts = {}) {
+  const exportedAt = opts.exportedAt || new Date().toISOString();
+  const appVersion = String(opts.appVersion || '');
+  const list = (entries || []).map((e) => {
+    const o = {};
+    for (const k of BACKUP_FIELDS) if (e && e[k] !== undefined) o[k] = e[k];
+    return o;
+  });
+  return { schema: BACKUP_SCHEMA, exported_at: exportedAt, app_version: appVersion, count: list.length, entries: list };
+}
+
+export function parseBackup(text) {
+  let obj;
+  try { obj = JSON.parse(String(text == null ? '' : text)); } catch { return { ok: false, error: '不是合法的 JSON 文件' }; }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { ok: false, error: '备份内容不是对象' };
+  if (obj.schema !== BACKUP_SCHEMA) return { ok: false, error: '不认识的备份版本：' + (obj.schema ? String(obj.schema) : '缺失') };
+  if (!Array.isArray(obj.entries)) return { ok: false, error: '备份里没有 entries 列表' };
+  const entries = [];
+  let skipped = 0;
+  for (const raw of obj.entries) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { skipped++; continue; }
+    const id = Number(raw.id);
+    if (!Number.isFinite(id)) { skipped++; continue; }
+    if (!raw.final || typeof raw.final !== 'object') { skipped++; continue; }
+    if (typeof raw.track !== 'string' || typeof raw.task !== 'string') { skipped++; continue; }
+    const o = {};
+    for (const k of BACKUP_FIELDS) if (raw[k] !== undefined) o[k] = raw[k];
+    o.id = id;
+    entries.push(o);
+  }
+  return { ok: true, entries, skipped, meta: { exported_at: obj.exported_at || '', app_version: obj.app_version || '', count: Number(obj.count) || 0 } };
+}
+
+// 按 id 去重：导入是"补齐"不是"覆盖"。
+export function mergeBackup(existing, incoming) {
+  const seen = new Set((existing || []).map((e) => String(e && e.id)));
+  const add = [];
+  let skipped = 0;
+  for (const e of incoming || []) {
+    if (!e || seen.has(String(e.id))) { skipped++; continue; }
+    seen.add(String(e.id));
+    add.push(e);
+  }
+  return { add, added: add.length, skipped };
+}
 const pct = (r) => Math.round(r * 100);
 const fmtDay = (ms) => {
   const d = new Date(ms);

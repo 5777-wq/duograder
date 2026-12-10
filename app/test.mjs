@@ -1,6 +1,6 @@
 // core.js 回归测试：与 Python 脚本同口径（node test.mjs）
 import { readFileSync } from 'node:fs';
-import { countWords, precheck, snapHalfDown, parseModelJSON, validateReport, mergeSameBand, detectTaskType, transcriptionMessages, shouldSendDeviceId, dualRail, detectProviderByKey, keyLooksMismatched, buildDraft, draftIsRestorable, buildScoreCurve, renderScoreChart } from './core.js';
+import { countWords, precheck, snapHalfDown, parseModelJSON, validateReport, mergeSameBand, detectTaskType, transcriptionMessages, shouldSendDeviceId, dualRail, detectProviderByKey, keyLooksMismatched, buildDraft, draftIsRestorable, buildScoreCurve, renderScoreChart, buildBackup, parseBackup, mergeBackup, BACKUP_SCHEMA } from './core.js';
 import { qrMatrix, _internal } from './qrcode.js';
 const { rsEncode, formatInfoBits } = _internal;
 
@@ -264,5 +264,26 @@ console.log('QR 码编码（分享卡片要本地生成二维码，不能走第�
   ok('短内容用小版本（21×21 = 版本 1）', qrMatrix('https://a.cn').size === 21);
 }
 
+console.log('历史备份：导出 / 导入');
+{
+  const sample = [
+    { id: 1700000000002, ts: '12-01 10:00', track: 'english-ii', task: 'large', essay: 'E2', prompt: 'P2', facts: { word_count: 150 }, final: { final_score: 8.5 }, junk: 'should-drop' },
+    { id: 1700000000001, ts: '11-30 09:00', track: 'english-i', task: 'small', essay: 'E1', prompt: 'P1', facts: { word_count: 101 }, final: { final_score: 7 } },
+  ];
+  const bk = buildBackup(sample, { exportedAt: '2026-12-10T00:00:00.000Z', appVersion: 'test' });
+  ok('备份带 schema / 条数 / 导出时间', bk.schema === BACKUP_SCHEMA && bk.count === 2 && bk.exported_at === '2026-12-10T00:00:00.000Z');
+  ok('备份剔除无关字段（junk 不进去）', !('junk' in bk.entries[0]) && bk.entries[0].essay === 'E2');
+  const rt = parseBackup(JSON.stringify(bk));
+  ok('导出再导入可完整还原', rt.ok === true && rt.entries.length === 2 && rt.entries[0].final.final_score === 8.5 && rt.entries[1].track === 'english-i');
+  ok('坏 JSON 被拒', parseBackup('{oops').ok === false);
+  ok('错的 schema 被拒', parseBackup(JSON.stringify({ schema: 'other/v1', entries: [] })).ok === false);
+  ok('entries 不是数组被拒', parseBackup(JSON.stringify({ schema: BACKUP_SCHEMA, entries: {} })).ok === false);
+  const partial = parseBackup(JSON.stringify({ schema: BACKUP_SCHEMA, entries: [{ id: 1, track: 'english-ii', task: 'large' }, { id: 2, track: 'english-ii', task: 'large', final: {} }] }));
+  ok('缺 final 的记录被跳过而不是整包失败', partial.ok === true && partial.entries.length === 1 && partial.skipped === 1);
+  const mg = mergeBackup([{ id: 1700000000002 }], rt.entries);
+  ok('已存在的 id 不重复导入', mg.added === 1 && mg.skipped === 1 && mg.add[0].id === 1700000000001);
+  const dup = mergeBackup([], [rt.entries[0], rt.entries[0]]);
+  ok('同一批里的重复 id 只导入一次', dup.added === 1 && dup.skipped === 1);
+}
 console.log(failed ? `\n${failed} 项失败` : '\n全部通过');
 process.exit(failed ? 1 : 0);

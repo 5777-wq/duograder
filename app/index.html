@@ -131,8 +131,13 @@
   <div class="drawer-body" id="hist-list" hidden></div>
   <div class="drawer-foot">
     <span class="drawer-foot-note">记录只存在本机浏览器</span>
-    <button type="button" class="btn-ghost danger" id="btn-hist-clear">清空全部历史</button>
+    <div class="drawer-foot-acts">
+      <button type="button" class="btn-ghost" id="btn-hist-export">导出备份</button>
+      <button type="button" class="btn-ghost" id="btn-hist-import">导入备份</button>
+      <button type="button" class="btn-ghost danger" id="btn-hist-clear">清空全部历史</button>
+    </div>
   </div>
+  <input type="file" id="hist-import-file" accept=".json,application/json" hidden>
 </aside>
 
 <!-- 设置弹窗 -->

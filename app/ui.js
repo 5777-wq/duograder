@@ -6,7 +6,7 @@ import {
   detectProviderByKey, keyLooksMismatched,
   DRAFT_KEY, LAST_GRADED_KEY, buildDraft, draftIsRestorable,
   buildScoreCurve, renderScoreChart, MAX_SCORES,
-  esc, TRACKS, TASKS, renderReportHtml, provInfo,
+  esc, TRACKS, TASKS, renderReportHtml, provInfo, buildBackup, parseBackup, mergeBackup,
 } from './core.js';
 import { makeShareCard } from './share-card.js';
 
@@ -51,6 +51,10 @@ async function init() {
     histView = b.dataset.view;
     syncHistView();
   });
+  // 历史备份：导出 / 导入（记录只在本机，换设备前先带走一份）
+  $('btn-hist-export').addEventListener('click', exportHistory);
+  $('btn-hist-import').addEventListener('click', () => $('hist-import-file').click());
+  $('hist-import-file').addEventListener('change', importHistory);
   // 清空全部历史：两步确认，误点不会立刻清
   $('btn-hist-clear').addEventListener('click', async () => {
     if (!armConfirm($('btn-hist-clear'), '清空全部历史', '确认清空？不可撤销')) return;
@@ -778,6 +782,49 @@ async function histClear() {
     tx.oncomplete = () => res();
     tx.onerror = () => rej(tx.error);
   });
+}
+/* ---------- 历史备份：导出 / 导入 ---------- */
+// 记录是本机 IndexedDB 里唯一不可再生的东西：换设备、清缓存前先导出一份。
+function backupStamp() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return String(d.getFullYear()) + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes());
+}
+async function exportHistory() {
+  const all = await histAll();
+  if (!all.length) { banner('还没有可导出的记录。', 'info'); return; }
+  const blob = new Blob([JSON.stringify(buildBackup(all), null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'DuoGrader-历史备份-' + backupStamp() + '.json';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  banner('已导出 ' + all.length + ' 条记录（含报告与原文）。文件在下载目录，建议再存一份到网盘。', 'info');
+}
+async function importHistory(ev) {
+  const input = ev.target;
+  const file = input.files && input.files[0];
+  input.value = '';                       // 允许重复选同一个文件
+  if (!file) return;
+  if (file.size > 25 * 1024 * 1024) { banner('这个文件超过 25MB，先确认没选错。', 'bad'); return; }
+  let text;
+  try { text = await file.text(); } catch { banner('读取文件失败，换一个浏览器或重新导出试试。', 'bad'); return; }
+  const parsed = parseBackup(text);
+  if (!parsed.ok) { banner('导入失败：' + parsed.error, 'bad'); return; }
+  const existing = await histAll();
+  const { add, added, skipped } = mergeBackup(existing, parsed.entries);
+  if (!added) { banner('没有新增记录（' + skipped + ' 条已在历史里）。', 'info'); return; }
+  try {
+    for (const e of add) await histPut(e);
+  } catch {
+    banner('写入本地数据库失败：可能是存储空间不足。', 'bad');
+    return;
+  }
+  renderHistory();
+  banner('已导入 ' + added + ' 条' + (skipped ? '，跳过 ' + skipped + ' 条重复或损坏' : '') + '。', 'info');
 }
 // 旧版 localStorage 数据一次性迁移
 async function histMigrate() {

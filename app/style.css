@@ -453,9 +453,10 @@ ul.problems li { margin: 7px 0; color: var(--ink-soft); font-size: 13.5px; }
 .drawer-tabs button:hover { color: var(--ink); }
 .drawer-body { flex: 1; overflow-y: auto; padding: 12px; }
 .drawer-foot {
-  display: flex; align-items: center; gap: 10px; justify-content: space-between;
+  display: flex; align-items: center; gap: 10px; justify-content: space-between; flex-wrap: wrap;
   padding: 10px 12px; border-top: 1px solid var(--hairline); background: var(--surface-2);
 }
+.drawer-foot-acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .drawer-foot-note { font-size: 11.5px; color: var(--muted); }
 .drawer-foot .btn-ghost { flex: none; padding: 6px 12px; font-size: 12.5px; }
 
