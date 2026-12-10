@@ -232,6 +232,19 @@ export function draftIsRestorable(draft, lastGradedAt) {
   return Number(draft.ts || 0) > Number(lastGradedAt || 0);
 }
 
+// 安卓返回键的层级优先级：先关最上面的浮层，全都没有才退出 App。
+// 抽成纯函数，是为了让"关错层 / 直接退出"这种问题能在 CI 里被断言，而不是只靠手点。
+export function backAction(state) {
+  const s = state || {};
+  if (s.reviewing) return 'review';
+  if (s.share) return 'share';
+  if (s.crop) return 'crop';
+  if (s.login) return 'login';
+  if (s.settings) return 'settings';
+  if (s.drawer) return 'drawer';
+  return 'exit';
+}
+
 // —— 历史成绩分析 ——
 // 不同科目题型的满分不同（英一大作文 20 / 英二大作文 15 / 小作文 10），
 // 直接把原始分画在一条线上没法比，所以默认按"得分率"（得分 / 满分）画——

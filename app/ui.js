@@ -6,11 +6,12 @@ import {
   detectProviderByKey, keyLooksMismatched,
   DRAFT_KEY, LAST_GRADED_KEY, buildDraft, draftIsRestorable,
   buildScoreCurve, renderScoreChart, MAX_SCORES,
-  esc, TRACKS, TASKS, renderReportHtml, provInfo, buildBackup, parseBackup, mergeBackup,
+  esc, TRACKS, TASKS, renderReportHtml, provInfo, buildBackup, parseBackup, mergeBackup, backAction,
 } from './core.js';
 import { makeShareCard } from './share-card.js';
 
 const $ = (id) => document.getElementById(id);
+const isNative = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 const LENGTH_HINT = {
   ok: ['达标', 'ok'], soft_ok: ['基本达标', 'ok'], soft_short: ['略短（不罚分，建议补足）', 'soft'],
   short_two_thirds: ['字数不足 2/3（任务完成分减半，封顶第三档）', 'bad'],
@@ -22,6 +23,7 @@ const state = { track: 'english-ii', task: 'large', rubric: null, schema: null, 
 /* ---------- 初始化 ---------- */
 async function init() {
   loadSettings();
+  bindNativeBack();
   staggerCards(document.querySelector('.wrap'), 50);
   // 入场动画的总开关：双 rAF 确认浏览器真的在推进动画时钟后才启用。
   // 标签页在后台打开时动画时钟会被冻结，若无脑给主体内容上 fill-mode:both 的
@@ -77,14 +79,14 @@ async function init() {
   });
   $('share-close').addEventListener('click', closeShare);
   $('share-mask').addEventListener('click', closeShare);
-  $('btn-share-save').addEventListener('click', () => {
-    if (!shareBlobUrl) return;
-    const a = document.createElement('a');
-    a.href = shareBlobUrl;
-    a.download = `DuoGrader-成绩-${state.lastResult?.final_score ?? ''}.png`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+  $('btn-share-save').addEventListener('click', async () => {
+    if (!shareBlob) return;
+    try {
+      const native = await saveBlob(shareBlob, 'DuoGrader-成绩-' + (state.lastResult?.final_score ?? '') + '.png');
+      if (native) banner('已生成成绩卡，选「保存到相册」或发给朋友。', 'info');
+    } catch (e) {
+      banner('保存失败：' + (e && e.message ? e.message : '未知错误'), 'bad');
+    }
   });
   $('btn-share-link').addEventListener('click', async () => {
     const url = shareSiteUrl();
@@ -213,6 +215,40 @@ async function init() {
 
 function banner(text, kind = 'bad') {
   $('banner-area').innerHTML = `<div class="banner ${kind === 'info' ? 'info' : ''}">${esc(text)}</div>`;
+}
+
+/* ---------- 安卓返回键：先关浮层，再退出 ---------- */
+// Capacitor 的默认行为是"WebView 不能后退就退出 App"。抽屉/弹窗都是 class 切换，
+// 不进历史栈，所以不接管的话，开着抽屉按返回会直接退出。
+function closeTopLayer() {
+  const action = backAction({
+    reviewing: document.body.classList.contains('reviewing'),
+    share: $('modal-share').classList.contains('show'),
+    crop: $('modal-crop').classList.contains('show'),
+    login: $('modal-login').classList.contains('show'),
+    settings: $('modal-settings').classList.contains('show'),
+    drawer: $('drawer').classList.contains('show'),
+  });
+  if (action === 'review') {
+    const back = document.querySelector('.review-back');
+    if (back) back.click();
+    return true;
+  }
+  if (action === 'share') { closeShare(); return true; }
+  if (action === 'crop') { closeCrop(); return true; }
+  if (action === 'login') { closeLogin(); return true; }
+  if (action === 'settings') { closeSettings(); return true; }
+  if (action === 'drawer') { closeDrawer(); return true; }
+  return false;
+}
+function bindNativeBack() {
+  if (!isNative()) return;
+  const AppPlugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+  if (!AppPlugin) return;
+  AppPlugin.addListener('backButton', () => {
+    if (closeTopLayer()) return;
+    AppPlugin.exitApp();
+  });
 }
 
 /* ---------- 草稿：页面被重载不丢作文 ---------- */
@@ -790,19 +826,51 @@ function backupStamp() {
   const p = (n) => String(n).padStart(2, '0');
   return String(d.getFullYear()) + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes());
 }
-async function exportHistory() {
-  const all = await histAll();
-  if (!all.length) { banner('还没有可导出的记录。', 'info'); return; }
-  const blob = new Blob([JSON.stringify(buildBackup(all), null, 2)], { type: 'application/json' });
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => {
+      const s = String(r.result || '');
+      resolve(s.slice(s.indexOf(',') + 1));
+    };
+    r.onerror = () => reject(r.error || new Error('读取文件失败'));
+    r.readAsDataURL(blob);
+  });
+}
+// 网页端：blob + <a download>；APK：WebView 不处理 blob: 下载，
+// 必须写进缓存目录再调系统分享面板（用户可以存到文件/相册或发给微信）。
+async function saveBlob(blob, filename) {
+  if (isNative()) {
+    const plugins = (window.Capacitor && window.Capacitor.Plugins) || {};
+    if (!plugins.Filesystem || !plugins.Share) throw new Error('原生文件插件未加载');
+    const data = await blobToBase64(blob);
+    const res = await plugins.Filesystem.writeFile({ path: filename, data: data, directory: 'CACHE', recursive: true });
+    await plugins.Share.share({ title: filename, files: [res.uri], dialogTitle: '保存或分享' });
+    return true;
+  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'DuoGrader-历史备份-' + backupStamp() + '.json';
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
-  banner('已导出 ' + all.length + ' 条记录（含报告与原文）。文件在下载目录，建议再存一份到网盘。', 'info');
+  return false;
+}
+async function exportHistory() {
+  const all = await histAll();
+  if (!all.length) { banner('还没有可导出的记录。', 'info'); return; }
+  const blob = new Blob([JSON.stringify(buildBackup(all), null, 2)], { type: 'application/json' });
+  const name = 'DuoGrader-历史备份-' + backupStamp() + '.json';
+  try {
+    const native = await saveBlob(blob, name);
+    banner(native
+      ? '已生成 ' + all.length + ' 条记录的备份，选「保存到文件」或发给自己。'
+      : '已导出 ' + all.length + ' 条记录（含报告与原文）。文件在下载目录，建议再存一份到网盘。', 'info');
+  } catch (e) {
+    banner('导出失败：' + (e && e.message ? e.message : '未知错误'), 'bad');
+  }
 }
 async function importHistory(ev) {
   const input = ev.target;
@@ -1530,6 +1598,7 @@ function renderReport(final, facts, essay) {
 
 /* ---------- 分享成绩卡 ---------- */
 let shareBlobUrl = '';
+let shareBlob = null;
 // 站点地址取内置算力预设的来源（自建部署时改 PRESETS 的 baseURL 即可）
 function shareSiteUrl() {
   const p = PRESETS.find((x) => x.id === 'invite');
@@ -1550,6 +1619,7 @@ async function openShare() {
       track: state.track, task: state.task, model: state.settings?.model || '',
       url: shareSiteUrl(),
     });
+    shareBlob = blob;
     if (shareBlobUrl) URL.revokeObjectURL(shareBlobUrl);
     shareBlobUrl = URL.createObjectURL(blob);
     $('share-img').src = shareBlobUrl;

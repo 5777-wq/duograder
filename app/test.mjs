@@ -1,6 +1,6 @@
 // core.js 回归测试：与 Python 脚本同口径（node test.mjs）
 import { readFileSync } from 'node:fs';
-import { countWords, precheck, snapHalfDown, parseModelJSON, validateReport, mergeSameBand, detectTaskType, transcriptionMessages, shouldSendDeviceId, dualRail, detectProviderByKey, keyLooksMismatched, buildDraft, draftIsRestorable, buildScoreCurve, renderScoreChart, buildBackup, parseBackup, mergeBackup, BACKUP_SCHEMA } from './core.js';
+import { countWords, precheck, snapHalfDown, parseModelJSON, validateReport, mergeSameBand, detectTaskType, transcriptionMessages, shouldSendDeviceId, dualRail, detectProviderByKey, keyLooksMismatched, buildDraft, draftIsRestorable, buildScoreCurve, renderScoreChart, buildBackup, parseBackup, mergeBackup, BACKUP_SCHEMA, backAction } from './core.js';
 import { qrMatrix, _internal } from './qrcode.js';
 const { rsEncode, formatInfoBits } = _internal;
 
@@ -285,5 +285,17 @@ console.log('历史备份：导出 / 导入');
   const dup = mergeBackup([], [rt.entries[0], rt.entries[0]]);
   ok('同一批里的重复 id 只导入一次', dup.added === 1 && dup.skipped === 1);
 }
+console.log('安卓返回键层级（先关浮层，最后才退出）');
+{
+  ok('报告回看优先关闭', backAction({ reviewing: true, drawer: true }) === 'review');
+  ok('分享卡优先于设置与抽屉', backAction({ share: true, settings: true, drawer: true }) === 'share');
+  ok('裁剪弹窗可被返回键关闭', backAction({ crop: true, drawer: true }) === 'crop');
+  ok('登录弹窗可被返回键关闭', backAction({ login: true, drawer: true }) === 'login');
+  ok('设置弹窗可被返回键关闭', backAction({ settings: true, drawer: true }) === 'settings');
+  ok('抽屉可被返回键关闭', backAction({ drawer: true }) === 'drawer');
+  ok('没有浮层才退出 App', backAction({}) === 'exit');
+  ok('undefined 也不崩', backAction(undefined) === 'exit');
+}
+
 console.log(failed ? `\n${failed} 项失败` : '\n全部通过');
 process.exit(failed ? 1 : 0);

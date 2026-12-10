@@ -347,11 +347,11 @@ Key 与全部批改数据只存在**你的浏览器/手机本地**（localStorag
 | 5 | 句级种子查全率 | 预植错误检出 | ✅ 内核 v1.0 92% → v1.3 **100%**，误报 0（[记录](docs/validation/kernel-eval-20261009/SUMMARY.md)） |
 | 6 | 跨档位覆盖 | 英一 20 分档 / 小作文 10 分档 | ✅ 分值表、档位区间、格式检测均正确（[报告](docs/validation/coverage-20261009/SUMMARY.md)） |
 
-### 工程回归（CI 每次 push 跑，214 项断言）
+### 工程回归（CI 每次 push 跑，222 项断言）
 
 | 套件 | 断言 | 守住什么 |
 |---|---|---|
-| `node app/test.mjs` | 118 | 字数口径、预检、JSON 容错解析、报告校验、同档合并、题型识别、反模板黑名单、汇聚尺刻度、Key 前缀识别、草稿恢复判定、成绩曲线统计与 SVG、历史备份导出/导入/去重、QR 编码（RS 标准向量 / 格式信息常量 / 回归 fixture） |
+| `node app/test.mjs` | 126 | 字数口径、预检、JSON 容错解析、报告校验、同档合并、题型识别、反模板黑名单、汇聚尺刻度、Key 前缀识别、草稿恢复判定、成绩曲线统计与 SVG、历史备份导出/导入/去重、安卓返回键层级、QR 编码（RS 标准向量 / 格式信息常量 / 回归 fixture） |
 | `node proxy/proxy-core.test.mjs` | 51 | CORS 放行与 expose、配额先扣后调与退额、模型白名单、max_tokens 封顶、OpenCode Go 会话头与 UA、上游 SSRF 防护（拒绝私网/环回/元数据与重定向）、邀请码爆破限速、IPv6 归并、限速表不无界增长 |
 | `node app/parity.mjs` | 18 | **JS 与 Python 必须同口径**：预检事实清单逐字段一致、校验失败项数一致、合并终裁分与退出语义一致 |
 | `node app/static-server.test.mjs` | 27 | 桌面壳本地端口不暴露 `.git/` 与 `data/`、路径穿越（含同前缀兄弟目录与 URL 编码）被拒、非法百分号编码不崩、Host 校验防 DNS rebinding、开发态/打包态白名单各放该放的 |
@@ -394,7 +394,7 @@ cd skill/kaoyan-essay && python scripts/precheck.py --track english-ii --task la
 
 | 流水线 | 触发 | 产出 |
 |---|---|---|
-| `ci.yml` | 每次 push / PR | 214 项断言 + 副本漂移检查 + README 自检 + 评分脚本冒烟 |
+| `ci.yml` | 每次 push / PR | 222 项断言 + 副本漂移检查 + README 自检 + 评分脚本冒烟 |
 | `apk.yml` | `app/` `android/` `skill/` 变更 | 安卓 release APK（固定证书签名，artifact `DuoGrader-apk`） |
 | `desktop.yml` | push 到 main / 打 `v*` 标签 | Windows 便携版 exe；标签推送时挂到 Release |
 
